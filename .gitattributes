@@ -1,0 +1,4 @@
+# Fin de línea LF en todo el repo: evita errores en los contenedores Linux
+# cuando se edita desde Windows.
+* text=auto eol=lf
+*.ps1 text eol=crlf

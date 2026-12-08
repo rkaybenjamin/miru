@@ -1,0 +1,21 @@
+# Entorno y secretos
+.env
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Node (frontend, etapa 5)
+node_modules/
+.next/
+
+# Editor / SO
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
