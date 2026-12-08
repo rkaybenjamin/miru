@@ -14,7 +14,7 @@ def test_all_tables_exist(conn):
 
 
 def test_alembic_at_head(conn):
-    assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
+    assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0002"
 
 
 def test_categories_seeded(conn):

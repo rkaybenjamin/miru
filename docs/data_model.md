@@ -41,6 +41,13 @@ erDiagram
 
 **El historial solo crece.** `price_history` es una tabla de hechos *append-only*: nunca se actualiza un precio, se agrega una observación nueva. Mínimo, máximo y promedio se calculan con consultas (etapa 4), no se guardan.
 
+## Cambios por migración
+
+| Migración | Cambio |
+|---|---|
+| `0001` | Esquema inicial (raw, core, ops) |
+| `0002` | `core.listings`: `brand`, `gtin`, `image_url` (para el matching entre tiendas). `raw.page_fetches`: `parsed_at`, `parser_version` (trazabilidad del reproceso) |
+
 ## Decisiones de diseño
 
 | Decisión | Por qué |

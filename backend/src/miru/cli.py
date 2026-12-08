@@ -1,18 +1,32 @@
 """Línea de comandos de miru.
 
-    python -m miru db-check     → verifica conexión, migraciones y tablas
+    python -m miru db-check                  → verifica conexión, migraciones y tablas
+    python -m miru add-link URL --email X    → empieza a seguir un producto
+    python -m miru run                       → descarga lo que toca y carga los precios
+    python -m miru process [--all]           → procesa páginas pendientes (--all: reprocesa todo)
+    python -m miru prices                    → último precio de cada publicación
+    python -m miru quality                   → validaciones que más fallan
+    python -m miru runs                      → últimas ejecuciones
+    python -m miru listings                  → publicaciones y su estado
 """
 
 import argparse
 import logging
 import sys
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from miru.config import get_settings
 from miru.db import get_engine
+from miru.ingest import repository as repo
+from miru.ingest.fetcher import Fetcher
+from miru.ingest.runner import run_ingestion
 from miru.logging_setup import setup_logging
+from miru.process import repository as process_repo
+from miru.process.processor import process_pending
+from miru.urls import InvalidUrlError, parse_product_url, store_name_from_domain
 
 log = logging.getLogger("miru.cli")
 
@@ -32,6 +46,8 @@ EXPECTED_TABLES = {
     "ops.alert_events",
 }
 
+
+# ── db-check ───────────────────────────────────────────────────────────
 
 def cmd_db_check(_args: argparse.Namespace) -> int:
     try:
@@ -73,12 +89,193 @@ def _has_alembic_table(conn) -> bool:
     return bool(conn.execute(text("SELECT to_regclass('public.alembic_version') IS NOT NULL")).scalar_one())
 
 
+# ── add-link ───────────────────────────────────────────────────────────
+
+def cmd_add_link(args: argparse.Namespace) -> int:
+    if args.rule == "below_target" and args.target is None:
+        log.error("La regla below_target necesita --target (precio objetivo)")
+        return 2
+    try:
+        url, normalized, domain = parse_product_url(args.url)
+    except InvalidUrlError as exc:
+        log.error("Link inválido: %s", exc)
+        return 2
+
+    with get_engine().begin() as conn:
+        added = repo.add_link(
+            conn,
+            url=url,
+            url_normalized=normalized,
+            domain=domain,
+            store_name=store_name_from_domain(domain),
+            email=args.email,
+            interval_hours=args.interval,
+            rule=args.rule,
+            target_price=args.target,
+        )
+    verb = "Nueva publicación" if added.created else "Publicación existente"
+    log.info("%s #%d (%s), alerta #%d para %s", verb, added.listing_id, domain, added.alert_id, args.email)
+    log.info("Se descargará en la próxima ejecución: python -m miru run")
+    return 0
+
+
+# ── run ────────────────────────────────────────────────────────────────
+
+def cmd_run(args: argparse.Namespace) -> int:
+    s = get_settings()
+    fetcher = Fetcher(
+        user_agent=s.fetch_user_agent,
+        timeout_seconds=s.fetch_timeout_seconds,
+        max_bytes=s.fetch_max_bytes,
+        per_domain_delay_seconds=s.fetch_per_domain_delay_seconds,
+    )
+    summary = run_ingestion(
+        get_engine(),
+        fetcher,
+        trigger=args.trigger,
+        batch_size=args.limit or s.run_batch_size,
+        lease_minutes=s.run_lease_minutes,
+        max_failures=s.max_consecutive_failures,
+        blocked_after=s.blocked_after_failures,
+        workers=s.fetch_workers,
+    )
+    log.info("Estado: %s. Detalle con: python -m miru prices", summary.status)
+    # Que algunas tiendas fallen es un resultado normal, no un error del programa
+    return 0
+
+
+# ── process ────────────────────────────────────────────────────────────
+
+def cmd_process(args: argparse.Namespace) -> int:
+    engine = get_engine()
+    with engine.begin() as conn:
+        run_id = repo.create_run(conn, "reprocess")
+        if args.all:
+            reset = process_repo.reset_for_reprocess(conn)
+            log.info("Reprocesando todo: %d páginas vuelven a 'pending'", reset)
+    result = process_pending(engine, run_id=run_id, only_this_run=False)
+    status = "success" if result.rejected == 0 and result.failed == 0 else "partial"
+    with engine.begin() as conn:
+        repo.finish_run(conn, run_id, status=status, fetched_ok=0, fetched_failed=0, error=None)
+    log.info("Ejecución #%d (reproceso): %d precios cargados · %d rechazadas · %d con error",
+             run_id, result.parsed_ok, result.rejected, result.failed)
+    return 0
+
+
+# ── prices / quality ───────────────────────────────────────────────────
+
+def _money(value) -> str:
+    return "—" if value is None else "$" + f"{value:,.0f}".replace(",", ".")
+
+
+def cmd_prices(_args: argparse.Namespace) -> int:
+    with get_engine().connect() as conn:
+        rows = conn.execute(process_repo.LATEST_PRICES).all()
+    _print_table(
+        ["#", "tienda", "estado", "precio", "normal", "stock", "obs.", "leído", "producto"],
+        [[r.id, r.domain, r.status, _money(r.price) + (" ⚠" if r.is_suspicious else ""),
+          _money(r.list_price), {True: "sí", False: "no"}.get(r.in_stock, "—"), r.observations,
+          r.observed_at, r.title[:45]] for r in rows],
+    )
+    return 0
+
+
+def cmd_quality(_args: argparse.Namespace) -> int:
+    with get_engine().connect() as conn:
+        rows = conn.execute(process_repo.FAILED_CHECKS).all()
+    if not rows:
+        log.info("Ninguna validación ha fallado")
+        return 0
+    _print_table(
+        ["validación", "severidad", "veces", "última vez", "última tienda"],
+        [[r.check_name, r.severity, r.times, r.last_seen, r.last_store] for r in rows],
+    )
+    return 0
+
+
+# ── runs / listings ────────────────────────────────────────────────────
+
+def _fmt(value) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, datetime):
+        return value.astimezone().strftime("%d-%m %H:%M")
+    return str(value)
+
+
+def _print_table(headers: list[str], rows: list[list]) -> None:
+    cells = [[_fmt(v) for v in row] for row in rows]
+    widths = [max(len(h), *(len(r[i]) for r in cells)) if cells else len(h) for i, h in enumerate(headers)]
+    print("  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)))
+    print("  ".join("─" * w for w in widths))
+    for r in cells:
+        print("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)))
+
+
+def cmd_runs(args: argparse.Namespace) -> int:
+    with get_engine().connect() as conn:
+        rows = conn.execute(repo.RECENT_RUNS, {"limit": args.limit}).all()
+    _print_table(
+        ["#", "origen", "estado", "inicio", "seg", "por revisar", "descargadas", "error descarga",
+         "precios", "rechazadas", "detalle"],
+        [[r.id, r.trigger, r.status, r.started_at, r.seconds, r.listings_due, r.fetched_ok,
+          r.fetched_failed, r.parsed_ok, r.rejected, (r.error or "")[:40]] for r in rows],
+    )
+    return 0
+
+
+def cmd_listings(_args: argparse.Namespace) -> int:
+    now = datetime.now(UTC)
+    with get_engine().connect() as conn:
+        rows = conn.execute(repo.LISTINGS_OVERVIEW).all()
+    _print_table(
+        ["#", "tienda", "estado", "cada", "fallos", "última revisión", "próxima", "descargas", "url"],
+        [[r.id, r.domain, r.status, f"{r.check_interval_hours} h", r.consecutive_failures,
+          r.last_checked_at, "ahora" if r.next_check_at <= now else r.next_check_at, r.fetches,
+          r.url[:60]] for r in rows],
+    )
+    return 0
+
+
+# ── Parser ─────────────────────────────────────────────────────────────
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="miru", description="Pipeline de precios de miru")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    check = sub.add_parser("db-check", help="Verifica conexión, migraciones y tablas")
-    check.set_defaults(func=cmd_db_check)
+    p = sub.add_parser("db-check", help="Verifica conexión, migraciones y tablas")
+    p.set_defaults(func=cmd_db_check)
+
+    p = sub.add_parser("add-link", help="Empieza a seguir el producto de un link")
+    p.add_argument("url")
+    p.add_argument("--email", required=True, help="A quién avisar")
+    p.add_argument("--interval", type=int, default=6, choices=[1, 3, 6, 12, 24],
+                   help="Horas entre revisiones")
+    p.add_argument("--rule", default="any_change", choices=["any_change", "drop", "below_target"])
+    p.add_argument("--target", type=float, help="Precio objetivo (para below_target)")
+    p.set_defaults(func=cmd_add_link)
+
+    p = sub.add_parser("run", help="Descarga las publicaciones que toca revisar")
+    p.add_argument("--limit", type=int, help="Máximo de publicaciones en esta ejecución")
+    p.add_argument("--trigger", default="manual", choices=["manual", "schedule"])
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("process", help="Extrae y carga precios de las páginas pendientes")
+    p.add_argument("--all", action="store_true", help="Reprocesa TODAS las páginas guardadas en raw")
+    p.set_defaults(func=cmd_process)
+
+    p = sub.add_parser("prices", help="Último precio de cada publicación")
+    p.set_defaults(func=cmd_prices)
+
+    p = sub.add_parser("quality", help="Validaciones de calidad que más fallan")
+    p.set_defaults(func=cmd_quality)
+
+    p = sub.add_parser("runs", help="Últimas ejecuciones del pipeline")
+    p.add_argument("--limit", type=int, default=10)
+    p.set_defaults(func=cmd_runs)
+
+    p = sub.add_parser("listings", help="Publicaciones seguidas y su estado")
+    p.set_defaults(func=cmd_listings)
 
     return parser
 

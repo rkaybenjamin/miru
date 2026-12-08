@@ -24,9 +24,9 @@ Python 3.12 · PostgreSQL 16 · SQLAlchemy 2 · Alembic · pandas · FastAPI · 
 | Etapa | Contenido | Estado |
 |---|---|---|
 | 0 | Base: Docker, PostgreSQL, modelo de datos, migraciones, CI | ✅ |
-| 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | ⏳ |
-| 2 | Parsing, limpieza, calidad y carga incremental | |
-| 3 | Adaptadores por tienda y matching entre tiendas | |
+| 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | ✅ |
+| 2 | Parsing, limpieza, calidad y carga incremental | ✅ |
+| 3 | Adaptadores por tienda y matching entre tiendas | ⏳ |
 | 4 | API REST (FastAPI) | |
 | 5 | Interfaz web | |
 | 6 | Automatización (GitHub Actions) y alertas por correo | |
@@ -66,6 +66,42 @@ INFO    miru.cli · Las 13 tablas esperadas existen:
 ```
 
 **Resultado esperado del paso 5:** todos los tests en verde (`passed`).
+
+### Seguir productos y ejecutar la ingesta
+
+```powershell
+# Seguir un producto (cambia el link y el correo)
+docker compose run --rm backend python -m miru add-link "https://www.falabella.com/falabella-cl/product/..." --email tu@correo.cl
+
+# Opciones: --interval 1|3|6|12|24 (horas, por defecto 6)
+#           --rule any_change|drop|below_target  --target 19990
+
+# Descargar lo que toca revisar y cargar los precios
+docker compose run --rm backend python -m miru run
+
+# Último precio de cada publicación
+docker compose run --rm backend python -m miru prices
+
+# Estado de cada publicación (programación, fallos)
+docker compose run --rm backend python -m miru listings
+
+# Validaciones de calidad que más fallan
+docker compose run --rm backend python -m miru quality
+
+# Últimas ejecuciones
+docker compose run --rm backend python -m miru runs
+
+# Reprocesar TODO el historial desde la capa raw (sin volver a descargar)
+docker compose run --rm backend python -m miru process --all
+```
+
+Después de `run`, cada publicación queda programada para su próxima revisión: si ejecutas `run` de nuevo de inmediato, no hay nada que descargar (`0 publicaciones por revisar`). Así funcionará el cron de la etapa 6.
+
+Para ver las páginas guardadas en la capa raw:
+
+```powershell
+docker compose exec db psql -U miru -d miru -c "SELECT id, listing_id, http_status, parse_status, length(body_gzip) AS bytes_gzip, elapsed_ms, error FROM raw.page_fetches ORDER BY id DESC LIMIT 10;"
+```
 
 ### Comandos útiles
 
@@ -109,12 +145,32 @@ miru/
 │   ├── src/miru/
 │   │   ├── config.py            # variables de entorno
 │   │   ├── logging_setup.py
+│   │   ├── urls.py              # validación y normalización de links
 │   │   ├── db/                  # conexión
+│   │   ├── ingest/              # etapa 1: extracción
+│   │   │   ├── policy.py        # estados, reintentos y backoff (funciones puras)
+│   │   │   ├── fetcher.py       # descarga con timeout, límite de tamaño y pausa por tienda
+│   │   │   ├── repository.py    # SQL: alta de links, scheduler, raw layer, ejecuciones
+│   │   │   └── runner.py        # orquesta una ejecución
+│   │   ├── parse/               # etapa 2: transformación
+│   │   │   ├── html_doc.py      # lectura liviana del HTML
+│   │   │   ├── extract.py       # lector genérico (JSON-LD → metaetiquetas)
+│   │   │   ├── blocking.py      # detección de bloqueos silenciosos
+│   │   │   └── price.py         # "$12.990", "1.299,99"… → Decimal
+│   │   ├── quality/checks.py    # validaciones de calidad
+│   │   ├── process/             # etapa 2: carga raw → core
+│   │   │   ├── repository.py
+│   │   │   └── processor.py
 │   │   └── cli.py               # python -m miru <comando>
 │   └── tests/
+│       ├── unit/                # sin base de datos
+│       ├── integration/         # PostgreSQL + servidor HTTP local
+│       ├── fixtures/pages/      # páginas reales para probar el lector
+│       └── support/
 └── .github/workflows/ci.yml     # tests en cada push
 ```
 
 ## Documentación
 
 - [Modelo de datos y decisiones de diseño](docs/data_model.md)
+- [Pipeline: cómo funciona cada etapa](docs/pipeline.md)

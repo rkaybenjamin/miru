@@ -55,6 +55,26 @@ def conn(engine: Engine) -> Iterator[Connection]:
         trans.rollback()
 
 
+DATA_TABLES = (
+    "ops.alert_events, ops.quality_results, core.price_history, raw.page_fetches, ops.ingestion_runs, "
+    "core.match_candidates, core.price_alerts, core.listings, core.product_identifiers, core.products, "
+    "core.users, core.stores"
+)
+
+
+@pytest.fixture
+def db(engine: Engine) -> Iterator[Engine]:
+    """Para tests que hacen commit: deja las tablas vacías antes y después."""
+
+    def wipe() -> None:
+        with engine.begin() as connection:
+            connection.execute(text(f"TRUNCATE {DATA_TABLES} RESTART IDENTITY CASCADE"))
+
+    wipe()
+    yield engine
+    wipe()
+
+
 def expect_violation(conn: Connection, sql: str, constraint: str) -> None:
     """Ejecuta `sql` esperando que falle por la restricción `constraint`."""
     savepoint = conn.begin_nested()

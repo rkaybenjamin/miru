@@ -22,6 +22,8 @@ services:
   backend:
     build: ./backend
     env_file: .env
+    environment:
+      TZ: America/Santiago        # horas en la CLI con la zona horaria de Chile
     depends_on:
       db:
         condition: service_healthy
