@@ -29,9 +29,9 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://miru:miru_ci@localhost:5432/miru_test
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -45,3 +45,26 @@ jobs:
 
       - name: Tests
         run: pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Revisión de tipos
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
