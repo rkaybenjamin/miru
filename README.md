@@ -28,8 +28,8 @@ Python 3.12 · PostgreSQL 16 · SQLAlchemy 2 · Alembic · pandas · FastAPI · 
 | 2 | Parsing, limpieza, calidad y carga incremental | Listo |
 | 3 | Adaptadores por tienda y matching entre tiendas | Listo |
 | 4 | API REST (FastAPI) con cuentas de usuario | Listo |
-| 5 | Interfaz web | - |
-| 6 | Automatización (GitHub Actions) y alertas por correo | |
+| 5 | Interfaz web (Next.js) | Listo |
+| 6 | Automatización (GitHub Actions) y alertas por correo | - |
 
 ## Cómo ejecutarlo (Windows)
 
@@ -67,18 +67,21 @@ INFO    miru.cli · Las 13 tablas esperadas existen:
 
 **Resultado esperado del paso 5:** todos los tests en verde (`passed`).
 
-### API
+### Web y API
 
 ```powershell
-# Primera vez después de actualizar (instala FastAPI y Argon2 en las imágenes).
-# Se nombran los dos servicios porque "backend" está en un perfil y un build sin nombres lo omite.
-docker compose build api backend
+# Primera vez después de actualizar. Se nombran los servicios porque
+# "backend" está en un perfil y un build sin nombres lo omite.
+docker compose build api backend web
 
-# Levantar la base y la API
+# Levantar la base, la API y la web
 docker compose up -d
 ```
 
-Abre **http://localhost:8000/docs**: ahí puedes crear una cuenta, iniciar sesión y probar cada endpoint desde el navegador. Detalle en [docs/api.md](docs/api.md).
+- **La web:** http://localhost:3000 (crear cuenta, pegar links, ver precios y comparaciones). Detalle en [docs/web.md](docs/web.md).
+- **La API:** http://localhost:8000/docs (probar cada endpoint desde el navegador). Detalle en [docs/api.md](docs/api.md).
+
+La web se recarga sola al guardar cambios en `frontend/`. La primera carga de cada página tarda unos segundos porque Next.js la compila en ese momento.
 
 ### Seguir productos y ejecutar la ingesta
 
@@ -149,6 +152,23 @@ docker compose down -v
 
 ## Estructura
 
+La parte web vive en `frontend/` (Next.js + TypeScript + Tailwind + Recharts):
+
+```
+frontend/
+├── app/
+│   ├── login/page.tsx          # entrar / crear cuenta
+│   ├── page.tsx                # mis productos: pegar link + lista
+│   ├── productos/[id]/page.tsx # detalle: gráfico, comparación, alerta
+│   ├── fonts/                  # Montserrat incluida (licencia OFL)
+│   └── globals.css             # sistema de diseño (colores, tipografía)
+├── components/                 # piezas reutilizables
+├── lib/                        # cliente de la API, formatos, sesión
+└── next.config.ts              # /api/... → FastAPI
+```
+
+El backend:
+
 ```
 miru/
 ├── docker-compose.yml
@@ -209,3 +229,4 @@ miru/
 - [Modelo de datos y decisiones de diseño](docs/data_model.md)
 - [Pipeline: cómo funciona cada etapa](docs/pipeline.md)
 - [API: endpoints, seguridad y decisiones](docs/api.md)
+- [Web: pantallas, diseño y decisiones](docs/web.md)

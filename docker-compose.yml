@@ -33,6 +33,22 @@ services:
     volumes:
       - ./backend:/app
 
+  # Web: http://localhost:3000  (Next.js reenvía /api/... a la API)
+  web:
+    build: ./frontend
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      # En Windows, Docker no avisa los cambios de archivos: se revisan periódicamente
+      WATCHPACK_POLLING: "true"
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      - api
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+
   # Contenedor de herramientas: se usa con "docker compose run --rm backend ..."
   backend:
     build: ./backend

@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+/* ════════════════════════════════════════════════════════════
+   miru · sistema de diseño
+   Gris muy claro + café medio claro. Una sola familia: Montserrat.
+   ════════════════════════════════════════════════════════════ */
+
+@theme {
+  --color-bg: #eeeeec;
+  --color-surface: #f8f8f7;
+  --color-surface-2: #e5e4e1;
+  --color-line: #dcdad6;
+  --color-ink: #2a2522;
+  --color-ink-soft: #5c5550;
+  --color-muted: #8b847e;
+  --color-cafe: #a67c58;
+  --color-cafe-dark: #6b4e37;
+  --color-cafe-tint: #e9dfd5;
+  --color-danger: #9c3d2e;
+  --color-danger-tint: #f4e6e3;
+
+  --font-sans: var(--font-montserrat), "Helvetica Neue", Arial, sans-serif;
+
+  --radius-pill: 999px;
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "tnum" 1, "lnum" 1; /* números tabulares: los precios se alinean */
+  }
+  ::selection {
+    background: var(--color-cafe-tint);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-cafe);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: progress;
+  }
+}
+
+@layer components {
+  /* Precio: liviano y grande, con interletraje negativo */
+  .price {
+    font-weight: 300;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+    white-space: nowrap;
+  }
+
+  /* Control segmentado accesible (radios) */
+  .segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: 3px;
+    border-radius: 18px;
+    background: var(--color-surface-2);
+  }
+  .segmented label {
+    position: relative;
+    cursor: pointer;
+  }
+  .segmented input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .segmented span {
+    display: block;
+    padding: 6px 13px;
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--color-ink-soft);
+    transition: background 0.2s var(--ease-out-soft), color 0.2s;
+  }
+  .segmented input:checked + span {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    box-shadow: 0 1px 2px rgb(42 37 34 / 0.12);
+  }
+  .segmented input:focus-visible + span {
+    outline: 2px solid var(--color-cafe);
+    outline-offset: 1px;
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    animation: spin 0.7s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Etiqueta de precio del login: un solo momento animado ── */
+.tag-old {
+  animation: tag-out 0.7s var(--ease-out-soft) 1.1s forwards;
+}
+.tag-new {
+  opacity: 0;
+  transform: translateY(14px);
+  animation: tag-in 0.7s var(--ease-out-soft) 1.4s forwards;
+}
+.tag-badge {
+  opacity: 0;
+  animation: fade 0.5s ease 1.9s forwards;
+}
+@keyframes tag-out {
+  to {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+}
+@keyframes tag-in {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.001ms !important;
+  }
+}
