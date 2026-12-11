@@ -12,11 +12,15 @@ dependencies = [
     "alembic>=1.13,<2",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.4,<3",
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.30,<1",
+    "argon2-cffi>=23.1,<26",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3,<9",
+    "httpx>=0.27,<1",
     "ruff>=0.8",
 ]
 
@@ -29,6 +33,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+filterwarnings = [
+    # Aviso de Starlette sobre su cliente de pruebas: no afecta a miru
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
 
 [tool.ruff]
 line-length = 110
@@ -36,6 +44,10 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Patrón estándar de FastAPI: Depends(...) / Query(...) como valor por defecto
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["miru", "tests"]

@@ -26,7 +26,9 @@ class FakeRepo:
 
     def install(self, monkeypatch):
         monkeypatch.setattr(runner.repo, "create_run", lambda conn, trigger: 99)
-        monkeypatch.setattr(runner.repo, "claim_due", lambda conn, limit, lease_minutes: self.due[:limit])
+        monkeypatch.setattr(
+            runner.repo, "claim_due", lambda conn, limit, lease_minutes, listing_ids=None: self.due[:limit]
+        )
         monkeypatch.setattr(runner.repo, "set_run_due", lambda conn, run_id, due: None)
         monkeypatch.setattr(runner.repo, "save_fetch", self.save_fetch)
         monkeypatch.setattr(runner.repo, "finish_run", self.finish_run)

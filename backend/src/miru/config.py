@@ -33,6 +33,24 @@ class Settings(BaseSettings):
     max_consecutive_failures: int = Field(default=5, ge=1)
     # 403/429 seguidos antes de marcar la publicación como bloqueada
     blocked_after_failures: int = Field(default=2, ge=1)
+    # Solo para tests: aceptar links a 127.0.0.1 / localhost
+    allow_private_urls: bool = False
+
+    # ── API ────────────────────────────────────────────────────────────
+    # Orígenes del frontend autorizados (separados por coma en la variable de entorno)
+    cors_origins: str = "http://localhost:3000"
+    # En producción (HTTPS) debe ser true: la cookie solo viaja cifrada
+    cookie_secure: bool = False
+    session_days: int = Field(default=30, ge=1)
+    max_links_per_user: int = Field(default=30, ge=1)
+    # Minutos mínimos entre dos "revisar ahora" del mismo producto
+    manual_check_cooldown_minutes: int = Field(default=10, ge=0)
+    # Intentos de login/registro por IP en una ventana de 15 minutos
+    auth_attempts_per_window: int = Field(default=10, ge=1)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
 @lru_cache

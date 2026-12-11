@@ -18,6 +18,21 @@ services:
       timeout: 3s
       retries: 20
 
+  # API REST: http://localhost:8000/docs  (se recarga sola al cambiar el código)
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      TZ: America/Santiago
+    command: uvicorn miru.api.app:app --host 0.0.0.0 --port 8000 --reload --reload-dir src
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
   # Contenedor de herramientas: se usa con "docker compose run --rm backend ..."
   backend:
     build: ./backend

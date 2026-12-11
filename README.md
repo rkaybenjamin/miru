@@ -27,8 +27,8 @@ Python 3.12 · PostgreSQL 16 · SQLAlchemy 2 · Alembic · pandas · FastAPI · 
 | 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | ✅ |
 | 2 | Parsing, limpieza, calidad y carga incremental | ✅ |
 | 3 | Adaptadores por tienda y matching entre tiendas | ✅ |
-| 4 | API REST (FastAPI) | ⏳ |
-| 5 | Interfaz web | |
+| 4 | API REST (FastAPI) con cuentas de usuario | ✅ |
+| 5 | Interfaz web | ⏳ |
 | 6 | Automatización (GitHub Actions) y alertas por correo | |
 
 ## Cómo ejecutarlo (Windows)
@@ -66,6 +66,18 @@ INFO    miru.cli · Las 13 tablas esperadas existen:
 ```
 
 **Resultado esperado del paso 5:** todos los tests en verde (`passed`).
+
+### API
+
+```powershell
+# Primera vez después de actualizar (instala FastAPI y Argon2 en la imagen)
+docker compose build
+
+# Levantar la base y la API
+docker compose up -d
+```
+
+Abre **http://localhost:8000/docs**: ahí puedes crear una cuenta, iniciar sesión y probar cada endpoint desde el navegador. Detalle en [docs/api.md](docs/api.md).
 
 ### Seguir productos y ejecutar la ingesta
 
@@ -171,12 +183,19 @@ miru/
 │   │   ├── process/             # etapa 2: carga raw → core
 │   │   │   ├── repository.py
 │   │   │   └── processor.py
+│   │   ├── api/                 # etapa 4: API REST (FastAPI)
+│   │   │   ├── app.py           # create_app(): routers, CORS, errores
+│   │   │   ├── routers/         # auth, items (mis productos), products (comparación)
+│   │   │   ├── security.py      # Argon2, tokens de sesión, límite de intentos
+│   │   │   ├── queries.py       # SQL (lee de las vistas analytics)
+│   │   │   └── schemas.py       # validación de entrada y salida
 │   │   ├── match/               # etapa 3: mismo producto en distintas tiendas
 │   │   │   ├── normalize.py     # nombres → palabras clave, puntaje de similitud
 │   │   │   ├── matcher.py       # GTIN → automático → revisión → nuevo
 │   │   │   └── repository.py
 │   │   └── cli.py               # python -m miru <comando>
 │   └── tests/
+│       ├── api/                 # API de punta a punta (cuentas, aislamiento entre usuarios)
 │       ├── unit/                # sin base de datos
 │       ├── integration/         # PostgreSQL + servidor HTTP local
 │       ├── fixtures/pages/      # páginas reales para probar el lector
@@ -188,3 +207,4 @@ miru/
 
 - [Modelo de datos y decisiones de diseño](docs/data_model.md)
 - [Pipeline: cómo funciona cada etapa](docs/pipeline.md)
+- [API: endpoints, seguridad y decisiones](docs/api.md)

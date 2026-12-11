@@ -8,13 +8,16 @@
     python -m miru compare                   → en qué tienda está más barato cada producto
     python -m miru matches                   → cruces entre tiendas por confirmar
     python -m miru match-accept ID / match-reject ID
+    python -m miru set-password EMAIL        → crea la cuenta o le asigna contraseña
     python -m miru quality                   → validaciones que más fallan
     python -m miru runs                      → últimas ejecuciones
     python -m miru listings                  → publicaciones y su estado
 """
 
 import argparse
+import getpass
 import logging
+import re
 import sys
 from datetime import UTC, datetime
 
@@ -46,6 +49,7 @@ EXPECTED_TABLES = {
     "core.match_candidates",
     "core.users",
     "core.price_alerts",
+    "core.sessions",
     "ops.ingestion_runs",
     "ops.quality_results",
     "ops.alert_events",
@@ -307,6 +311,38 @@ def cmd_listings(_args: argparse.Namespace) -> int:
     return 0
 
 
+# ── set-password ───────────────────────────────────────────────────────
+
+SET_PASSWORD_SQL = text("""
+    INSERT INTO core.users (email, password_hash) VALUES (:email, :hash)
+    ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash
+    RETURNING (xmax = 0) AS created
+""")
+
+
+def cmd_set_password(args: argparse.Namespace) -> int:
+    from miru.api.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hash_password
+
+    email = args.email.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        log.error("El correo no es válido")
+        return 2
+    password = getpass.getpass("Contraseña nueva: ")
+    if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
+        log.error("La contraseña debe tener entre %d y %d caracteres",
+                  MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH)
+        return 2
+    if getpass.getpass("Repítela: ") != password:
+        log.error("Las contraseñas no coinciden")
+        return 2
+    with get_engine().begin() as conn:
+        params = {"email": email, "hash": hash_password(password)}
+        created = conn.execute(SET_PASSWORD_SQL, params).scalar_one()
+    verb = "Cuenta creada para" if created else "Contraseña asignada a"
+    log.info("%s %s. Ya puede iniciar sesión.", verb, email)
+    return 0
+
+
 # ── Parser ─────────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
@@ -353,6 +389,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("match-reject", help="Descarta un cruce (son productos distintos)")
     p.add_argument("id", type=int)
     p.set_defaults(func=cmd_match_reject)
+
+    p = sub.add_parser("set-password", help="Crea una cuenta o le asigna contraseña")
+    p.add_argument("email")
+    p.set_defaults(func=cmd_set_password)
 
     p = sub.add_parser("quality", help="Validaciones de calidad que más fallan")
     p.set_defaults(func=cmd_quality)

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, make_url, text
 from sqlalchemy.exc import IntegrityError
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -24,7 +24,7 @@ def _test_database_url() -> str:
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.exit("Define TEST_DATABASE_URL (ver .env.example)", returncode=2)
-    if "test" not in url.rsplit("/", 1)[-1]:
+    if "test" not in (make_url(url).database or ""):
         pytest.exit("Por seguridad, el nombre de la base de tests debe contener 'test'", returncode=2)
     return url
 
@@ -58,7 +58,7 @@ def conn(engine: Engine) -> Iterator[Connection]:
 DATA_TABLES = (
     "ops.alert_events, ops.quality_results, core.price_history, raw.page_fetches, ops.ingestion_runs, "
     "core.match_candidates, core.price_alerts, core.listings, core.product_identifiers, core.products, "
-    "core.users, core.stores"
+    "core.sessions, core.users, core.stores"
 )
 
 

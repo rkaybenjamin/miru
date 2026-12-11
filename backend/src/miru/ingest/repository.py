@@ -24,12 +24,16 @@ UPSERT_STORE = text("""
     RETURNING id
 """)
 
-# Si varias personas siguen el mismo link, se revisa con el intervalo más corto
+# Si varias personas siguen el mismo link, se revisa con el intervalo más corto.
+# Si estaba en pausa (nadie la seguía), vuelve a revisarse de inmediato.
 UPSERT_LISTING = text("""
     INSERT INTO core.listings (store_id, url, url_normalized, check_interval_hours)
     VALUES (:store_id, :url, :url_normalized, :interval)
-    ON CONFLICT (url_normalized) DO UPDATE
-        SET check_interval_hours = LEAST(core.listings.check_interval_hours, EXCLUDED.check_interval_hours)
+    ON CONFLICT (url_normalized) DO UPDATE SET
+        check_interval_hours = LEAST(core.listings.check_interval_hours, EXCLUDED.check_interval_hours),
+        status = CASE WHEN core.listings.status = 'paused' THEN 'pending' ELSE core.listings.status END,
+        next_check_at = CASE WHEN core.listings.status = 'paused' THEN now()
+                             ELSE core.listings.next_check_at END
     RETURNING id, (xmax = 0) AS created
 """)
 
@@ -139,6 +143,23 @@ CLAIM_DUE = text("""
 """)
 
 
+# Variante para "revisar ahora": publicaciones específicas, aunque no les toque
+CLAIM_IDS = text("""
+    WITH chosen AS (
+        SELECT id
+        FROM core.listings
+        WHERE id = ANY(CAST(:ids AS bigint[]))
+          AND status IN ('pending', 'active', 'error')
+        FOR UPDATE SKIP LOCKED
+    )
+    UPDATE core.listings AS l
+    SET next_check_at = now() + make_interval(mins => :lease_minutes)
+    FROM chosen, core.stores AS s
+    WHERE l.id = chosen.id AND s.id = l.store_id
+    RETURNING l.id, l.url, s.domain, l.check_interval_hours, l.consecutive_failures
+""")
+
+
 @dataclass(frozen=True)
 class DueListing:
     id: int
@@ -148,8 +169,13 @@ class DueListing:
     consecutive_failures: int
 
 
-def claim_due(conn: Connection, *, limit: int, lease_minutes: int) -> list[DueListing]:
-    rows = conn.execute(CLAIM_DUE, {"limit": limit, "lease_minutes": lease_minutes}).all()
+def claim_due(
+    conn: Connection, *, limit: int, lease_minutes: int, listing_ids: list[int] | None = None
+) -> list[DueListing]:
+    if listing_ids is not None:
+        rows = conn.execute(CLAIM_IDS, {"ids": listing_ids, "lease_minutes": lease_minutes}).all()
+    else:
+        rows = conn.execute(CLAIM_DUE, {"limit": limit, "lease_minutes": lease_minutes}).all()
     return [DueListing(*r) for r in rows]
 
 

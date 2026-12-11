@@ -5,7 +5,8 @@ El esquema está separado en tres capas, cada una en su propio *schema* de Postg
 | Schema | Rol | Tablas |
 |---|---|---|
 | `raw` | Datos tal como llegaron. Permite reprocesar sin volver a descargar. | `page_fetches` |
-| `core` | Modelo normalizado que usan la API y los análisis. | `stores`, `categories`, `products`, `product_identifiers`, `listings`, `price_history`, `match_candidates`, `users`, `price_alerts` |
+| `core` | Modelo normalizado que usan la API y los análisis. | `stores`, `categories`, `products`, `product_identifiers`, `listings`, `price_history`, `match_candidates`, `users`, `sessions`, `price_alerts` |
+| `analytics` | Vistas de solo lectura para la API: estadísticas y tendencias. | `listing_latest`, `listing_daily_price`, `listing_stats`, `listing_last_change` |
 | `ops` | Operación del pipeline: qué corrió, qué falló, qué se envió. | `ingestion_runs`, `quality_results`, `alert_events` |
 
 El DDL completo está en [`backend/migrations/sql/0001_initial_schema.sql`](../backend/migrations/sql/0001_initial_schema.sql).
@@ -48,6 +49,7 @@ erDiagram
 | `0001` | Esquema inicial (raw, core, ops) |
 | `0002` | `core.listings`: `brand`, `gtin`, `image_url` (para el matching entre tiendas). `raw.page_fetches`: `parsed_at`, `parser_version` (trazabilidad del reproceso) |
 | `0003` | `core.price_history.card_price`: precio exclusivo con tarjeta de la tienda, con `CHECK (card_price <= price)` |
+| `0004` | Cuentas: `core.users.password_hash`, `is_active`, `last_login_at` y la tabla `core.sessions`. Nuevo esquema **`analytics`** con vistas de último precio, precio diario, estadísticas y último cambio |
 
 ## Decisiones de diseño
 

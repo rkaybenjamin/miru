@@ -68,6 +68,7 @@ def run_ingestion(
     max_failures: int = 5,
     blocked_after: int = 2,
     workers: int = 4,
+    listing_ids: list[int] | None = None,
     now: Callable[[], datetime] = _utcnow,
 ) -> RunSummary:
     started = now()
@@ -78,7 +79,7 @@ def run_ingestion(
     ok = failed = due_count = parsed = rejected = 0
     try:
         with engine.begin() as conn:
-            due = repo.claim_due(conn, limit=batch_size, lease_minutes=lease_minutes)
+            due = repo.claim_due(conn, limit=batch_size, lease_minutes=lease_minutes, listing_ids=listing_ids)
             repo.set_run_due(conn, run_id, len(due))
         due_count = len(due)
         log.info("%d publicaciones por revisar", due_count)
