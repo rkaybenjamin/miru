@@ -31,9 +31,10 @@ RESET_FOR_REPROCESS = text("""
 # Toma una página para procesarla. SKIP LOCKED: si otro proceso ya la tiene, se salta.
 LOCK_FETCH = text("""
     SELECT f.id, f.listing_id, f.requested_url, f.final_url, f.fetched_at,
-           f.content_type, f.body_gzip, l.currency AS listing_currency
+           f.content_type, f.body_gzip, l.currency AS listing_currency, s.domain
     FROM raw.page_fetches f
     JOIN core.listings l ON l.id = f.listing_id
+    JOIN core.stores s ON s.id = l.store_id
     WHERE f.id = :id AND f.parse_status = 'pending'
     FOR UPDATE OF f SKIP LOCKED
 """)
@@ -121,14 +122,16 @@ def replace_quality_results(
 # Idempotente: reprocesar la misma página actualiza su fila (page_fetch_id es UNIQUE)
 UPSERT_PRICE = text("""
     INSERT INTO core.price_history (
-        listing_id, page_fetch_id, observed_at, price, list_price, currency, in_stock, is_suspicious, parser
+        listing_id, page_fetch_id, observed_at, price, list_price, card_price, currency, in_stock,
+        is_suspicious, parser
     ) VALUES (
-        :listing_id, :fetch_id, :observed_at, :price, :list_price, :currency, :in_stock,
+        :listing_id, :fetch_id, :observed_at, :price, :list_price, :card_price, :currency, :in_stock,
         :is_suspicious, :parser
     )
     ON CONFLICT (page_fetch_id) DO UPDATE SET
         price         = EXCLUDED.price,
         list_price    = EXCLUDED.list_price,
+        card_price    = EXCLUDED.card_price,
         currency      = EXCLUDED.currency,
         in_stock      = EXCLUDED.in_stock,
         is_suspicious = EXCLUDED.is_suspicious,
@@ -184,6 +187,7 @@ def upsert_price(
     observed_at: datetime,
     price: Decimal,
     list_price: Decimal | None,
+    card_price: Decimal | None,
     currency: str,
     in_stock: bool | None,
     is_suspicious: bool,
@@ -192,7 +196,7 @@ def upsert_price(
     return conn.execute(
         UPSERT_PRICE,
         {"listing_id": listing_id, "fetch_id": fetch_id, "observed_at": observed_at, "price": price,
-         "list_price": list_price, "currency": currency, "in_stock": in_stock,
+         "list_price": list_price, "card_price": card_price, "currency": currency, "in_stock": in_stock,
          "is_suspicious": is_suspicious, "parser": parser},
     ).scalar_one()
 
@@ -226,7 +230,7 @@ def add_run_parse_counts(conn: Connection, run_id: int, *, parsed_ok: int, rejec
 LATEST_PRICES = text("""
     SELECT DISTINCT ON (l.id)
            l.id, s.domain, l.status, coalesce(l.title, l.url) AS title,
-           p.price, p.list_price, p.currency, p.in_stock, p.is_suspicious, p.observed_at,
+           p.price, p.list_price, p.card_price, p.currency, p.in_stock, p.is_suspicious, p.observed_at,
            (SELECT count(*) FROM core.price_history h WHERE h.listing_id = l.id) AS observations
     FROM core.listings l
     JOIN core.stores s ON s.id = l.store_id

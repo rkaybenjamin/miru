@@ -47,6 +47,7 @@ erDiagram
 |---|---|
 | `0001` | Esquema inicial (raw, core, ops) |
 | `0002` | `core.listings`: `brand`, `gtin`, `image_url` (para el matching entre tiendas). `raw.page_fetches`: `parsed_at`, `parser_version` (trazabilidad del reproceso) |
+| `0003` | `core.price_history.card_price`: precio exclusivo con tarjeta de la tienda, con `CHECK (card_price <= price)` |
 
 ## Decisiones de diseño
 

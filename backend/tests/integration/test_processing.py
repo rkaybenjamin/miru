@@ -72,10 +72,12 @@ def test_ripley_page_loads_price_and_product_data(db):
 
     assert (summary.parsed_ok, summary.rejected, summary.failed) == (1, 0, 0)
     price = one(db, "SELECT * FROM core.price_history WHERE page_fetch_id = :f", f=fetch)
-    assert price.price == Decimal("129990")
+    assert price.price == Decimal("129990")          # internet
+    assert price.list_price == Decimal("189990")     # normal
+    assert price.card_price == Decimal("119990")     # con Tarjeta Ripley
     assert price.currency == "CLP"
     assert price.in_stock is True
-    assert price.parser == "jsonld"
+    assert price.parser == "jsonld+ripley"
     assert price.observed_at == T0
 
     row = one(db, "SELECT * FROM core.listings WHERE id = :id", id=listing)

@@ -50,7 +50,7 @@ def _process_one(conn, fetch_id: int, run_id: int) -> str | None:
         return None
 
     html = _decode(gzip.decompress(bytes(row.body_gzip)), row.content_type)
-    analysis = analyze_page(html, row.requested_url, row.final_url)
+    analysis = analyze_page(html, row.requested_url, row.final_url, row.domain)
     product = analysis.product
 
     # Precio de referencia. Si la observación anterior quedó como sospechosa y
@@ -65,6 +65,9 @@ def _process_one(conn, fetch_id: int, run_id: int) -> str | None:
     repo.replace_quality_results(conn, run_id=run_id, fetch_id=fetch_id, results=report.results)
 
     if report.accepted:
+        parser = product.method or "unknown"
+        if product.adapter:
+            parser += f"+{product.adapter}"
         repo.upsert_price(
             conn,
             listing_id=row.listing_id,
@@ -72,10 +75,11 @@ def _process_one(conn, fetch_id: int, run_id: int) -> str | None:
             observed_at=row.fetched_at,
             price=report.price,
             list_price=report.list_price,
+            card_price=report.card_price,
             currency=report.currency,
             in_stock=product.in_stock,
             is_suspicious=report.is_suspicious,
-            parser=product.method or "unknown",
+            parser=parser,
         )
         if confirm_id is not None:
             repo.confirm_observation(conn, confirm_id)

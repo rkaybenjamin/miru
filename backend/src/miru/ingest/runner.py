@@ -5,7 +5,8 @@
     3. Descarga en paralelo: un hilo por dominio, en orden dentro de cada dominio
     4. Por cada página: guarda en raw y reprograma la publicación (1 transacción)
     5. Procesa las páginas descargadas: extrae, valida y carga precios (miru.process)
-    6. Cierra el registro con el resumen
+    6. Matching: asocia las publicaciones nuevas a su producto canónico (miru.match)
+    7. Cierra el registro con el resumen
 
 Las escrituras a la base las hace solo el hilo principal; los hilos solo
 descargan. Así no se comparten conexiones entre hilos.
@@ -23,6 +24,7 @@ from sqlalchemy import Engine
 from miru.ingest import repository as repo
 from miru.ingest.fetcher import Fetcher, FetchResult
 from miru.ingest.policy import Outcome, classify, next_state
+from miru.match.matcher import match_pending
 from miru.process.processor import process_pending
 
 log = logging.getLogger("miru.ingest")
@@ -114,6 +116,8 @@ def run_ingestion(
 
         processed = process_pending(engine, run_id=run_id, only_this_run=True)
         parsed, rejected = processed.parsed_ok, processed.rejected + processed.failed
+        if parsed:
+            match_pending(engine)
 
         if failed == 0 and rejected == 0:
             status = "success"

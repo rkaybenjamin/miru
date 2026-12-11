@@ -30,6 +30,7 @@ class FakeRepo:
         monkeypatch.setattr(runner.repo, "set_run_due", lambda conn, run_id, due: None)
         monkeypatch.setattr(runner.repo, "save_fetch", self.save_fetch)
         monkeypatch.setattr(runner.repo, "finish_run", self.finish_run)
+        monkeypatch.setattr(runner, "match_pending", lambda engine: None)
         # El procesamiento se prueba aparte: aquí "todo lo descargado se cargó bien"
         monkeypatch.setattr(
             runner, "process_pending",

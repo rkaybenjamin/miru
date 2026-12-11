@@ -32,6 +32,7 @@ class QualityReport:
     # Valores limpios listos para cargar (solo si accepted)
     price: Decimal | None = None
     list_price: Decimal | None = None
+    card_price: Decimal | None = None
     currency: str | None = None
     is_suspicious: bool = False
 
@@ -98,6 +99,7 @@ def run_checks(
         results=results,
         price=p.price,
         list_price=list_price,
+        card_price=p.card_price if p.card_price is not None and p.card_price < p.price else None,
         currency=currency,
         is_suspicious=suspicious,
     )

@@ -105,3 +105,60 @@ Una caída de 90 % de una revisión a otra puede ser una oferta real o una pági
 |---|---|---|
 | Explícito (Shopify) | HTTP 401/403/429 | `error` al primero, `blocked` al segundo seguido |
 | Silencioso (Mercado Libre) | HTTP 200, pero sin datos de producto y con señales de login/captcha | `blocked` |
+
+## Etapa 3 · Adaptadores por tienda y matching
+
+### Tres precios por observación
+
+Las multitiendas chilenas publican hasta tres precios para el mismo producto:
+
+| Columna | Qué es | Ejemplo (AirPods 4 en Ripley) |
+|---|---|---|
+| `list_price` | Precio "normal", tachado | $189.990 |
+| `price` | Internet / oferta: **lo que paga cualquier persona** | $129.990 |
+| `card_price` | Exclusivo con la tarjeta de la tienda (Ripley, CMR, Cencosud…) | $119.990 |
+
+Las comparaciones entre tiendas usan siempre `price`. Comparar el precio con tarjeta de una tienda contra el precio internet de otra sería engañoso.
+
+### Adaptadores
+
+El lector genérico encuentra *un* precio. Un adaptador sabe dónde publica cada tienda los otros dos:
+
+| Tienda | Dónde están los precios |
+|---|---|
+| Ripley | Datos de Next.js (`__NEXT_DATA__`): `price.master` / `sale` / `ripley` |
+| Paris | `data-cnstrc-item-price` marca el precio internet; las ofertas del JSON-LD dan normal y tarjeta |
+| Falabella | Atributos `data-internet-price`, `data-normal-price`, `data-cmr-price` |
+
+Reglas:
+- Se eligen por dominio (`miru/parse/adapters/__init__.py`). Agregar una tienda es una función nueva más una línea en el registro.
+- **Si un adaptador falla** (por ejemplo, porque la tienda cambió su HTML), se usa el resultado del lector genérico y queda registrado en el log. La lectura nunca se pierde por culpa de un adaptador.
+- El campo `parser` del historial dice qué se usó: `jsonld`, `meta`, `jsonld+ripley`…
+
+### Limpieza de códigos de barras
+
+Falabella publica `"gtin13": "null"`, la palabra *null* como texto. Un GTIN mal leído es peor que no tener GTIN, porque uniría productos distintos. Por eso un GTIN solo se acepta si tiene 8, 12, 13 o 14 dígitos **y su dígito verificador es correcto**. Los UPC de 12 dígitos se normalizan a 13.
+
+### Matching entre tiendas
+
+```
+publicación con precio, sin producto
+   │
+   ├─ 1. ¿GTIN conocido? ─────────────────────────────→ mismo producto (seguro)
+   ├─ 2. Productos candidatos: misma marca, sin otra publicación de la misma tienda,
+   │     ordenados por similitud trigram (pg_trgm)
+   ├─ 3. Puntaje del nombre (sin tildes, marca ni palabras de relleno)
+   │        ≥ 0,85  → mismo producto (automático)
+   │     0,60–0,85  → candidato "pending": lo confirma una persona
+   │        < 0,60  → producto nuevo
+```
+
+**Puntaje:** promedio entre Jaccard (penaliza palabras de más) y contención (tolera nombres cortos). Si ambos nombres tienen números (modelo, capacidad, talla) y no comparten ninguno, el puntaje se reduce a la mitad: *AirPods 4* no es *AirPods Pro 2*.
+
+| Tienda | Nombre | Palabras clave | Resultado |
+|---|---|---|---|
+| Ripley | AUDIFONOS INALAMBRICOS APPLE AIRPODS 4 - BLANCO | airpods, 4, blanco | producto nuevo |
+| Falabella | AUDÍFONOS INALÁMBRICOS APPLE AIRPODS 4 COLOR BLANCO NUEVOS | airpods, 4, blanco | automático (1,00) |
+| Paris | Apple AirPods 4 | airpods, 4 | revisión (0,83) |
+
+**Por qué hay revisión humana:** un falso positivo (unir dos productos distintos) arruina la comparación de precios. Uno negativo solo deja dos productos separados. Ante la duda, el sistema pregunta (`python -m miru matches`) en vez de adivinar.

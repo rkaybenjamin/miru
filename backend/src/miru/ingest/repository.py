@@ -13,13 +13,14 @@ from sqlalchemy import Connection, text
 
 from miru.ingest.fetcher import FetchResult
 from miru.ingest.policy import ListingUpdate
+from miru.parse.adapters import adapter_name_for
 
 # ── Alta de links ──────────────────────────────────────────────────────
 
 UPSERT_STORE = text("""
-    INSERT INTO core.stores (domain, name)
-    VALUES (:domain, :name)
-    ON CONFLICT (domain) DO UPDATE SET domain = EXCLUDED.domain
+    INSERT INTO core.stores (domain, name, adapter)
+    VALUES (:domain, :name, :adapter)
+    ON CONFLICT (domain) DO UPDATE SET adapter = EXCLUDED.adapter
     RETURNING id
 """)
 
@@ -67,7 +68,9 @@ def add_link(
     rule: str,
     target_price: float | None,
 ) -> AddedLink:
-    store_id = conn.execute(UPSERT_STORE, {"domain": domain, "name": store_name}).scalar_one()
+    store_id = conn.execute(
+        UPSERT_STORE, {"domain": domain, "name": store_name, "adapter": adapter_name_for(domain) or "generic"}
+    ).scalar_one()
     row = conn.execute(
         UPSERT_LISTING,
         {"store_id": store_id, "url": url, "url_normalized": url_normalized, "interval": interval_hours},

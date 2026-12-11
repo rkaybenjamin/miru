@@ -63,14 +63,14 @@ def test_graph_and_aggregate_offer_low_price():
     doc = html(ld("""{"@context":"https://schema.org","@graph":[
         {"@type":"WebSite","name":"x"},
         {"@type":"Product","name":"Polerón","brand":{"@type":"Brand","name":"Nike"},
-         "gtin13":"7801234567890",
+         "gtin13":"7801234567894",
          "offers":{"@type":"AggregateOffer","lowPrice":"24.990","highPrice":"29.990",
                    "priceCurrency":"clp"}}]}"""))
     p = extract_product(doc, "https://t.cl/p")
     assert p.price == Decimal("24990")
     assert p.currency == "CLP"
     assert p.brand == "Nike"
-    assert p.gtin == "7801234567890"
+    assert p.gtin == "7801234567894"
 
 
 def test_lowest_offer_wins_and_list_price_from_price_specification():
@@ -174,3 +174,54 @@ def test_parse_price(raw, expected):
 @pytest.mark.parametrize("raw", [None, "", "Gratis", "$0", 0, -5, True, float("nan")])
 def test_parse_price_invalid(raw):
     assert parse_price(raw) is None
+
+
+# ── Adaptadores por tienda (páginas reales) ────────────────────────────
+
+@pytest.mark.parametrize(
+    ("file", "domain", "price", "list_price", "card_price"),
+    [
+        ("simple.ripley.cl.html", "simple.ripley.cl", "129990", "189990", "119990"),
+        ("paris.cl.html", "paris.cl", "132990", "199990", "127990"),
+        ("falabella.com.html", "falabella.com", "170990", None, None),
+    ],
+)
+def test_store_adapters_read_the_three_prices(file, domain, price, list_price, card_price):
+    p = analyze_page(page(file), f"https://{domain}/p", None, domain).product
+    assert p.adapter is not None
+    assert p.price == Decimal(price)
+    assert p.list_price == (Decimal(list_price) if list_price else None)
+    assert p.card_price == (Decimal(card_price) if card_price else None)
+
+
+def test_falabella_null_gtin_is_discarded():
+    p = analyze_page(page("falabella.com.html"), "https://falabella.com/p", None, "falabella.com").product
+    assert p.gtin is None              # la página dice "gtin13": "null"
+    assert p.brand == "APPLE"
+    assert "Falabella" not in p.title
+
+
+def test_without_domain_only_generic_reader_is_used():
+    p = analyze_page(page("paris.cl.html"), "https://paris.cl/p").product
+    assert p.adapter is None
+    assert p.card_price is None
+
+
+def test_falabella_cmr_and_normal_prices():
+    doc = html(ld('{"@type":"Product","name":"TV","offers":{"price":"299990","priceCurrency":"CLP"}}'),
+               '<li data-cmr-price="249.990"></li><li data-internet-price="279.990"></li>'
+               '<li data-normal-price="349.990"></li><li data-internet-price="9.990"></li>')
+    p = analyze_page(doc, "https://falabella.com/p", None, "www.falabella.com").product
+    assert (p.price, p.list_price, p.card_price) == (Decimal("279990"), Decimal("349990"), Decimal("249990"))
+
+
+def test_broken_adapter_falls_back_to_generic(monkeypatch):
+    from miru.parse import adapters
+
+    def boom(html, base):
+        raise ValueError("cambió el HTML de la tienda")
+
+    monkeypatch.setitem(adapters.REGISTRY, "paris.cl", ("paris", boom))
+    p = analyze_page(page("paris.cl.html"), "https://paris.cl/p", None, "paris.cl").product
+    assert p.price == Decimal("127990")   # resultado genérico
+    assert p.adapter is None

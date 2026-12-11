@@ -26,8 +26,8 @@ Python 3.12 · PostgreSQL 16 · SQLAlchemy 2 · Alembic · pandas · FastAPI · 
 | 0 | Base: Docker, PostgreSQL, modelo de datos, migraciones, CI | ✅ |
 | 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | ✅ |
 | 2 | Parsing, limpieza, calidad y carga incremental | ✅ |
-| 3 | Adaptadores por tienda y matching entre tiendas | ⏳ |
-| 4 | API REST (FastAPI) | |
+| 3 | Adaptadores por tienda y matching entre tiendas | ✅ |
+| 4 | API REST (FastAPI) | ⏳ |
 | 5 | Interfaz web | |
 | 6 | Automatización (GitHub Actions) y alertas por correo | |
 
@@ -81,6 +81,14 @@ docker compose run --rm backend python -m miru run
 
 # Último precio de cada publicación
 docker compose run --rm backend python -m miru prices
+
+# En qué tienda está más barato cada producto
+docker compose run --rm backend python -m miru compare
+
+# Cruces entre tiendas por confirmar, y cómo confirmarlos o descartarlos
+docker compose run --rm backend python -m miru matches
+docker compose run --rm backend python -m miru match-accept 1
+docker compose run --rm backend python -m miru match-reject 1
 
 # Estado de cada publicación (programación, fallos)
 docker compose run --rm backend python -m miru listings
@@ -155,12 +163,18 @@ miru/
 │   │   ├── parse/               # etapa 2: transformación
 │   │   │   ├── html_doc.py      # lectura liviana del HTML
 │   │   │   ├── extract.py       # lector genérico (JSON-LD → metaetiquetas)
+│   │   │   ├── adapters/        # etapa 3: Ripley, Paris, Falabella (normal / internet / tarjeta)
 │   │   │   ├── blocking.py      # detección de bloqueos silenciosos
+│   │   │   ├── gtin.py          # validación de códigos de barras
 │   │   │   └── price.py         # "$12.990", "1.299,99"… → Decimal
 │   │   ├── quality/checks.py    # validaciones de calidad
 │   │   ├── process/             # etapa 2: carga raw → core
 │   │   │   ├── repository.py
 │   │   │   └── processor.py
+│   │   ├── match/               # etapa 3: mismo producto en distintas tiendas
+│   │   │   ├── normalize.py     # nombres → palabras clave, puntaje de similitud
+│   │   │   ├── matcher.py       # GTIN → automático → revisión → nuevo
+│   │   │   └── repository.py
 │   │   └── cli.py               # python -m miru <comando>
 │   └── tests/
 │       ├── unit/                # sin base de datos

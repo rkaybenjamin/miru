@@ -14,10 +14,14 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urljoin
 
+from miru.parse.gtin import normalize_gtin
 from miru.parse.html_doc import HtmlDoc, parse_html
 from miru.parse.price import parse_price
 
-PARSER_VERSION = "generic-1"
+PARSER_VERSION = "generic-2"
+
+# Valores que algunas tiendas publican en vez de dejar el campo vacío
+_NULLISH = {"null", "none", "undefined", "n/a", "na", "-", "nan", "false", "0"}
 
 _PRODUCT_TYPES = {"product", "productgroup", "individualproduct", "productmodel"}
 _GTIN_KEYS = ("gtin13", "gtin", "gtin12", "gtin14", "gtin8", "isbn")
@@ -38,6 +42,8 @@ class Extracted:
     gtin: str | None
     image_url: str | None
     method: str | None            # "jsonld" | "meta" | None si no encontró precio
+    card_price: Decimal | None = None   # precio exclusivo con tarjeta de la tienda
+    adapter: str | None = None          # adaptador de tienda que completó los datos
 
     @property
     def has_product_data(self) -> bool:
@@ -79,7 +85,7 @@ def _text(value: Any) -> str | None:
     if value is None:
         return None
     s = " ".join(str(value).split())
-    return s or None
+    return None if not s or s.lower() in _NULLISH else s
 
 
 def _image(value: Any) -> str | None:
@@ -159,7 +165,9 @@ def _from_jsonld(doc: HtmlDoc) -> dict:
 
     main = products[0]
     best = min(offers, key=lambda o: o.price) if offers else None
-    gtin = next((_text(p.get(k)) for p in products for k in _GTIN_KEYS if p.get(k)), None)
+    gtin = next(
+        (g for p in products for k in _GTIN_KEYS if (g := normalize_gtin(_text(p.get(k))))), None
+    )
 
     stock_flags = [o.in_stock for o in offers if o.in_stock is not None]
     return {
@@ -232,9 +240,9 @@ def extract_product(html: str, page_url: str) -> Extracted:
         list_price=list_price,
         currency=currency.strip().upper()[:3] if currency else None,
         in_stock=ld.get("in_stock") if ld.get("in_stock") is not None else meta.get("in_stock"),
-        brand=pick("brand"),
-        sku=pick("sku"),
-        gtin=pick("gtin"),
+        brand=_text(pick("brand")),
+        sku=_text(pick("sku")),
+        gtin=normalize_gtin(pick("gtin")),
         image_url=urljoin(page_url, image) if image else None,
         method=method,
     )
@@ -246,10 +254,16 @@ class PageAnalysis:
     block_reason: str | None      # motivo si la página es un login/captcha en vez del producto
 
 
-def analyze_page(html: str, page_url: str, final_url: str | None = None) -> PageAnalysis:
-    """Lee el producto y, si no hay datos de producto, revisa si es una página de bloqueo."""
+def analyze_page(
+    html: str, page_url: str, final_url: str | None = None, domain: str | None = None
+) -> PageAnalysis:
+    """Lee el producto (lector genérico + adaptador de la tienda, si existe) y,
+    si no hay datos de producto, revisa si es una página de bloqueo."""
+    from miru.parse.adapters import apply_adapter
     from miru.parse.blocking import detect_block
 
     product = extract_product(html, final_url or page_url)
+    if domain:
+        product = apply_adapter(domain, html, product)
     reason = None if product.has_product_data else detect_block(parse_html(html), final_url)
     return PageAnalysis(product, reason)

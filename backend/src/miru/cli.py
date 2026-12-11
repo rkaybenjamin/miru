@@ -5,6 +5,9 @@
     python -m miru run                       → descarga lo que toca y carga los precios
     python -m miru process [--all]           → procesa páginas pendientes (--all: reprocesa todo)
     python -m miru prices                    → último precio de cada publicación
+    python -m miru compare                   → en qué tienda está más barato cada producto
+    python -m miru matches                   → cruces entre tiendas por confirmar
+    python -m miru match-accept ID / match-reject ID
     python -m miru quality                   → validaciones que más fallan
     python -m miru runs                      → últimas ejecuciones
     python -m miru listings                  → publicaciones y su estado
@@ -24,6 +27,8 @@ from miru.ingest import repository as repo
 from miru.ingest.fetcher import Fetcher
 from miru.ingest.runner import run_ingestion
 from miru.logging_setup import setup_logging
+from miru.match import repository as match_repo
+from miru.match.matcher import CandidateError, accept_candidate, match_pending, reject_candidate
 from miru.process import repository as process_repo
 from miru.process.processor import process_pending
 from miru.urls import InvalidUrlError, parse_product_url, store_name_from_domain
@@ -154,6 +159,7 @@ def cmd_process(args: argparse.Namespace) -> int:
             reset = process_repo.reset_for_reprocess(conn)
             log.info("Reprocesando todo: %d páginas vuelven a 'pending'", reset)
     result = process_pending(engine, run_id=run_id, only_this_run=False)
+    match_pending(engine)
     status = "success" if result.rejected == 0 and result.failed == 0 else "partial"
     with engine.begin() as conn:
         repo.finish_run(conn, run_id, status=status, fetched_ok=0, fetched_failed=0, error=None)
@@ -172,12 +178,76 @@ def cmd_prices(_args: argparse.Namespace) -> int:
     with get_engine().connect() as conn:
         rows = conn.execute(process_repo.LATEST_PRICES).all()
     _print_table(
-        ["#", "tienda", "estado", "precio", "normal", "stock", "obs.", "leído", "producto"],
+        ["#", "tienda", "estado", "precio", "normal", "tarjeta", "stock", "obs.", "leído", "producto"],
         [[r.id, r.domain, r.status, _money(r.price) + (" ⚠" if r.is_suspicious else ""),
-          _money(r.list_price), {True: "sí", False: "no"}.get(r.in_stock, "—"), r.observations,
+          _money(r.list_price), _money(r.card_price), {True: "sí", False: "no"}.get(r.in_stock, "—"),
+          r.observations,
           r.observed_at, r.title[:45]] for r in rows],
     )
     return 0
+
+
+def cmd_compare(_args: argparse.Namespace) -> int:
+    with get_engine().connect() as conn:
+        rows = conn.execute(match_repo.COMPARE).all()
+    if not rows:
+        log.info("Todavía no hay productos con precio")
+        return 0
+    current = None
+    for r in rows:
+        if r.product_id != current:
+            current = r.product_id
+            spread = r.worst_price - r.best_price
+            extra = f" · diferencia {_money(spread)}" if r.stores > 1 else ""
+            print(f"\n▸ {r.canonical_name}  ({r.stores} {'tiendas' if r.stores > 1 else 'tienda'}{extra})")
+        medal = "★" if r.position == 1 and r.stores > 1 else " "
+        card = f"  · con tarjeta {_money(r.card_price)}" if r.card_price else ""
+        normal = f"  · normal {_money(r.list_price)}" if r.list_price else ""
+        print(f"   {medal} {r.domain:<22} {_money(r.price):>10}{card}{normal}")
+    pending = 0
+    with get_engine().connect() as conn:
+        pending = len(conn.execute(match_repo.PENDING_CANDIDATES).all())
+    if pending:
+        print(f"\n{pending} cruce(s) por confirmar: python -m miru matches")
+    return 0
+
+
+def cmd_match(_args: argparse.Namespace) -> int:
+    match_pending(get_engine())
+    return 0
+
+
+def cmd_matches(_args: argparse.Namespace) -> int:
+    with get_engine().connect() as conn:
+        rows = conn.execute(match_repo.PENDING_CANDIDATES).all()
+    if not rows:
+        log.info("No hay cruces pendientes de revisión")
+        return 0
+    for r in rows:
+        print(f"\n#{r.id}  similitud {float(r.score):.0%}")
+        print(f"   {r.domain:<20} {r.listing_title}")
+        print(f"   ¿es el mismo que?    {r.product_name}  ({r.product_stores})")
+    print("\nConfirma con:  python -m miru match-accept ID")
+    print("Descarta con:  python -m miru match-reject ID")
+    return 0
+
+
+def _review(args: argparse.Namespace, action, verb: str) -> int:
+    try:
+        action(get_engine(), args.id)
+    except CandidateError as exc:
+        log.error("%s", exc)
+        return 2
+    log.info("Cruce #%d %s", args.id, verb)
+    return 0
+
+
+def cmd_match_accept(args: argparse.Namespace) -> int:
+    return _review(args, accept_candidate, "confirmado")
+
+
+def cmd_match_reject(args: argparse.Namespace) -> int:
+    return _review(args, reject_candidate, "descartado: la publicación queda como producto propio")
 
 
 def cmd_quality(_args: argparse.Namespace) -> int:
@@ -266,6 +336,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("prices", help="Último precio de cada publicación")
     p.set_defaults(func=cmd_prices)
+
+    p = sub.add_parser("compare", help="En qué tienda está más barato cada producto")
+    p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("match", help="Asocia publicaciones sin producto a su producto canónico")
+    p.set_defaults(func=cmd_match)
+
+    p = sub.add_parser("matches", help="Cruces entre tiendas pendientes de confirmar")
+    p.set_defaults(func=cmd_matches)
+
+    p = sub.add_parser("match-accept", help="Confirma un cruce (mismo producto)")
+    p.add_argument("id", type=int)
+    p.set_defaults(func=cmd_match_accept)
+
+    p = sub.add_parser("match-reject", help="Descarta un cruce (son productos distintos)")
+    p.add_argument("id", type=int)
+    p.set_defaults(func=cmd_match_reject)
 
     p = sub.add_parser("quality", help="Validaciones de calidad que más fallan")
     p.set_defaults(func=cmd_quality)
