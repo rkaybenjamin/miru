@@ -23,12 +23,12 @@ Python 3.12 · PostgreSQL 16 · SQLAlchemy 2 · Alembic · pandas · FastAPI · 
 
 | Etapa | Contenido | Estado |
 |---|---|---|
-| 0 | Base: Docker, PostgreSQL, modelo de datos, migraciones, CI | ✅ |
-| 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | ✅ |
-| 2 | Parsing, limpieza, calidad y carga incremental | ✅ |
-| 3 | Adaptadores por tienda y matching entre tiendas | ✅ |
-| 4 | API REST (FastAPI) con cuentas de usuario | ✅ |
-| 5 | Interfaz web | ⏳ |
+| 0 | Base: Docker, PostgreSQL, modelo de datos, migraciones, CI | Listo |
+| 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | Listo |
+| 2 | Parsing, limpieza, calidad y carga incremental | Listo |
+| 3 | Adaptadores por tienda y matching entre tiendas | Listo |
+| 4 | API REST (FastAPI) con cuentas de usuario | Listo |
+| 5 | Interfaz web | - |
 | 6 | Automatización (GitHub Actions) y alertas por correo | |
 
 ## Cómo ejecutarlo (Windows)
@@ -70,8 +70,9 @@ INFO    miru.cli · Las 13 tablas esperadas existen:
 ### API
 
 ```powershell
-# Primera vez después de actualizar (instala FastAPI y Argon2 en la imagen)
-docker compose build
+# Primera vez después de actualizar (instala FastAPI y Argon2 en las imágenes).
+# Se nombran los dos servicios porque "backend" está en un perfil y un build sin nombres lo omite.
+docker compose build api backend
 
 # Levantar la base y la API
 docker compose up -d
