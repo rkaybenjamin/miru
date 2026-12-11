@@ -23,11 +23,11 @@ Python 3.12 · PostgreSQL 16 · SQLAlchemy 2 · Alembic · pandas · FastAPI · 
 
 | Etapa | Contenido | Estado |
 |---|---|---|
-| 0 | Base: Docker, PostgreSQL, modelo de datos, migraciones, CI | ✅ |
-| 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | ✅ |
-| 2 | Parsing, limpieza, calidad y carga incremental | ✅ |
-| 3 | Adaptadores por tienda y matching entre tiendas | ✅ |
-| 4 | API REST (FastAPI) | ⏳ |
+| 0 | Base: Docker, PostgreSQL, modelo de datos, migraciones, CI | Listo |
+| 1 | Ingesta de links: scheduler, descarga, raw layer, registro de ejecuciones | Listo |
+| 2 | Parsing, limpieza, calidad y carga incremental | Listo |
+| 3 | Adaptadores por tienda y matching entre tiendas | Listo |
+| 4 | API REST (FastAPI) | - |
 | 5 | Interfaz web | |
 | 6 | Automatización (GitHub Actions) y alertas por correo | |
 
